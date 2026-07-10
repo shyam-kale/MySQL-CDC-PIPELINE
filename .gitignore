@@ -1,0 +1,29 @@
+# Java build output
+mysql-cdc-pipeline/java-consumer/target/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+
+# SQLite database (generated at runtime)
+*.db
+
+# Debezium offset/history files
+*.dat
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env files (never commit secrets)
+.env
+*.env

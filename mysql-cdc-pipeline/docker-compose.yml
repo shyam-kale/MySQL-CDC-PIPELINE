@@ -1,0 +1,77 @@
+version: "3.8"
+
+services:
+  # ─── MySQL 8.0 with binlog ROW enabled ───────────────────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: ordersdb
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    command:
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --binlog-row-image=FULL
+      - --expire-logs-days=1
+      - --server-id=1
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - cdc-network
+
+  # ─── Java Consumer (Debezium Embedded + SSE broker) ──────────────────────────
+  java-consumer:
+    build: ./java-consumer
+    container_name: java-consumer
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: root
+      MYSQL_PASSWORD: rootpassword
+      MYSQL_DATABASE: ordersdb
+      SERVER_PORT: "8081"
+    ports:
+      - "8081:8081"
+    networks:
+      - cdc-network
+
+  # ─── Python Consumer (FastAPI – SQLite FTS5 search + fraud scorer) ───────────
+  python-consumer:
+    build: ./python-consumer
+    container_name: python-consumer
+    depends_on:
+      - java-consumer
+      - mysql
+    environment:
+      CDC_SSE_URL: http://java-consumer:8081/stream
+      DB_URL: mysql+pymysql://root:rootpassword@mysql:3306/ordersdb
+      SERVER_PORT: "8082"
+      SQLITE_PATH: /data/orders.db
+    volumes:
+      - sqlite_data:/data        # persist the SQLite file across restarts
+    ports:
+      - "8082:8082"
+    networks:
+      - cdc-network
+
+volumes:
+  mysql_data:
+  sqlite_data:
+
+networks:
+  cdc-network:
+    driver: bridge
